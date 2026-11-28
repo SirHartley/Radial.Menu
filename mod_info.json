@@ -2,7 +2,7 @@
   "id": "radial_menu",
   "name": "Radial.Menu",
   "author": "SirHartley & PresidentMattDamon",
-  "version": "1.0.b",
+  "version": "1.0.c",
   "description": "Hold Alt, B or Ctrl (changeable in the LunaLib mod settings) in campaign for a configurable radial ability menu.",
   "gameVersion": "0.98.5a-RC6",
   "jars": ["jars/radialmenu.jar"],
