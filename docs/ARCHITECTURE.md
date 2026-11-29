@@ -30,6 +30,7 @@ Technical routing for the current implementation. Code paths below are relative 
 | Tile background and hover light | `CampaignRadialMenu.drawRing` (`BACKGROUND_SHADE`, `BACKGROUND_TINT`, glow faders); light colour from submenu `Slot.hue`, else `CampaignRadialMenu.readIcon -> IconHue.average` |
 | Icon and icon backdrop | `CampaignRadialMenu.drawFadedIcon` (`IconFade.MESH`), `CampaignRadialMenu.drawIconBackdrop` (`IconBackdrop.create`, `IconBackdrop.upload`) |
 | Label wrapping and fit | `CampaignRadialMenu.label -> SectorText.width/SectorText.wrap` |
+| Vanilla ability bar in a new game | `RadialMenuModPlugin.onNewGameAfterTimePass -> AbilityBarMemory.apply`, recorded by `AbilityBarMemory.record` from `onGameLoad` and `beforeGameSave`; extra copies of a gained ability removed by `AbilityBarWatcher.advance`; [Ability bar](#ability-bar) |
 
 ## Registration and lifecycle
 
@@ -37,15 +38,18 @@ Technical routing for the current implementation. Code paths below are relative 
 |---|---|
 | `mod_info.json` | Mod id `radial_menu` (`RadialMenuModPlugin.MOD_ID`), LunaLib dependency, `modPlugin` `radialmenu.RadialMenuModPlugin`, jar `jars/radialmenu.jar` (packaged from `jars/release/radialmenu.jar`) |
 | `data/config/version/version_files.csv` | Registers `radialmenu.version` for Version Checker; [RELEASE.md](RELEASE.md#version-checker) |
-| `RadialMenuModPlugin.onApplicationLoad()` | Reads `RadialMenuConfig.PATH` once through `loadJSON(RadialMenuConfig.PATH, MOD_ID)`; any config error is rethrown as `IllegalStateException` and stops the game start. Then `RadialLayout.load`, `loadTexture` for each of `RadialLayout.modIcons()` and `PlayerSettings.install`, which takes the layout reset callback |
-| `RadialMenuModPlugin.onGameLoad()` | `PlayerSettings.reload()`, `removeListenerOfClass(CampaignRadialMenu.class)`, then `addListener(new CampaignRadialMenu(layout), true)` (transient) |
+| `RadialMenuModPlugin.onApplicationLoad()` | Reads `RadialMenuConfig.PATH` once through `loadJSON(RadialMenuConfig.PATH, MOD_ID)`; any config error is rethrown as `IllegalStateException` and stops the game start. Then `RadialLayout.load`, `loadTexture` for each of `RadialLayout.modIcons()`, `PlayerSettings.install`, which takes the layout reset callback, and `AbilityBarMemory.load` |
+| `RadialMenuModPlugin.onNewGameAfterTimePass()` | `PlayerSettings.reload()`, `AbilityBarMemory.apply` when `Setting.CARRY_ABILITY_BAR` is on, then `addTransientScript(new AbilityBarWatcher())` |
+| `RadialMenuModPlugin.onGameLoad()` | `PlayerSettings.reload()`, `removeListenerOfClass(CampaignRadialMenu.class)`, then `addListener(new CampaignRadialMenu(layout), true)` (transient); for a loaded save `AbilityBarMemory.record` when `Setting.CARRY_ABILITY_BAR` is on; `addTransientScript(new AbilityBarWatcher())` unless `hasTransientScript` finds the new game's one |
+| `RadialMenuModPlugin.beforeGameSave()` | `AbilityBarMemory.record` when `Setting.CARRY_ABILITY_BAR` is on, except while `SettingsAPI.isGeneratingNewGame()` |
 | `data/config/radial_menu.json` | Default main wheel: an ordered `abilities` array of at most `RadialLayout.MAIN_SLOTS` ability ids; `RadialMenuConfig.fromJSON` |
 | `radial_menu_layout.json` (common data) | The edited layout, shared by every campaign; `RadialLayout.load` and `RadialLayout.set` |
-| `data/config/LunaSettings.csv` | LunaLib settings rows (one General tab: a Hotkeys header with three `Keycode` rows and one `Radio` row, a Wheel header with two `Int` rows and six `Boolean` rows, an Animation header and two `Boolean` rows, a Layout header and one `Boolean` row); ids, types and defaults mirror `config/Setting` |
+| `radial_menu_ability_bar.json` (common data) | The last recorded vanilla ability bar; `AbilityBarMemory.load` and `AbilityBarMemory.record` |
+| `data/config/LunaSettings.csv` | LunaLib settings rows (one General tab: a Hotkeys header with three `Keycode` rows and one `Radio` row, a Wheel header with two `Int` rows and six `Boolean` rows, an Animation header and two `Boolean` rows, a Layout header and one `Boolean` row, an Ability bar header and one `Boolean` row); ids, types and defaults mirror `config/Setting` |
 | `data/strings/tips.json` | Loading screen tips about the wheel: how to open it, its default hotkeys and that LunaLib's mod settings change them, editing slots, submenus, cancelling and tooltips. The game merges every mod's `tips` array into vanilla's, each tip at the default frequency of 1 |
 | `data/config/LunaSettingsConfig.json` | LunaLib mod-list icon: `radial_menu.iconPath` is `graphics/radialmenu/icon/small_icon_radialmenu.png` (40x40) |
 
-Load order: `onApplicationLoad -> RadialMenuConfig.fromJSON -> RadialLayout.load -> loadTexture (RadialLayout.modIcons) -> PlayerSettings.install` -> `onGameLoad -> PlayerSettings.reload -> removeListenerOfClass -> addListener`.
+Load order: `onApplicationLoad -> RadialMenuConfig.fromJSON -> RadialLayout.load -> loadTexture (RadialLayout.modIcons) -> PlayerSettings.install -> AbilityBarMemory.load` -> new game only: `onNewGameAfterTimePass -> PlayerSettings.reload -> AbilityBarMemory.apply -> addTransientScript` -> `onGameLoad -> PlayerSettings.reload -> removeListenerOfClass -> addListener -> AbilityBarMemory.record` (loaded save) `-> addTransientScript` (if missing) -> `beforeGameSave -> AbilityBarMemory.record` on each save.
 
 One gesture: opening key down `-> CampaignRadialMenu.openWheel -> RadialSelection.update` (opens at the clamped mouse position) `-> trackPointer` (with `updateExtension`) and `renderInUICoordsAboveUIBelowTooltips` each frame `->` key up `-> RadialSelection.target -> allowed() -> RadialAbility.press`. An edit hold cancels the gesture and opens `SlotPicker`.
 
@@ -55,7 +59,7 @@ One gesture: opening key down `-> CampaignRadialMenu.openWheel -> RadialSelectio
 
 - A hotkey is a LunaLib `Keycode`: an LWJGL key code, `0` when the player clears it with Escape. `Setting.sanitize` maps a missing or out-of-range value to the default.
 - LunaLib's keybind button records only keyboard key-down events, so a mouse button cannot be bound there. `Setting.MOUSE_BUTTON` is a LunaLib `Radio` row instead (`secondaryValue` "None, Middle, Mouse 4, Mouse 5"). LunaLib saves the chosen label; `PlayerSettings.read` reads it with `LunaSettings.getString` and caches its index in `Setting.choices` (`Type.CHOICE`), and an unknown label falls back to None.
-- `Setting.ICONS_ONLY`, `Setting.TINTED_TILES`, `Setting.TOOLTIPS`, `Setting.RETURN_MOUSE`, `Setting.PAUSE`, `Setting.SELECT_BY_DIRECTION`, `Setting.LIFT`, `Setting.NO_ANIMATION` and `Setting.RESET_LAYOUT` are LunaLib `Boolean` rows, read with `LunaSettings.getBoolean` and cached as 0 or 1; `PlayerSettings.enabled` reads them.
+- `Setting.ICONS_ONLY`, `Setting.TINTED_TILES`, `Setting.TOOLTIPS`, `Setting.RETURN_MOUSE`, `Setting.PAUSE`, `Setting.SELECT_BY_DIRECTION`, `Setting.LIFT`, `Setting.NO_ANIMATION`, `Setting.RESET_LAYOUT` and `Setting.CARRY_ABILITY_BAR` are LunaLib `Boolean` rows, read with `LunaSettings.getBoolean` and cached as 0 or 1; `PlayerSettings.enabled` reads them.
 - The slot counts are LunaLib `Int` rows; `Setting.sanitize` clamps them to their bounds. `RadialLayout.MAIN_SLOTS` and `SUBMENU_SLOTS` are those settings' maximums, so the stored layout always covers the largest wheel.
 - `Setting.RESET_LAYOUT` is an action, not a preference. LunaLib has no button field and no public setter, so `PlayerSettings.reload` runs the reset callback when the value goes from off to on; `install` reads the startup value as the baseline without resetting, so a toggle left on does nothing until it is turned off and on again. The callback is `RadialLayout.reset` with `radial_menu.json`'s ids. A new game's settings reach it through the `onGameLoad` reload.
 - `PlayerSettings.reload` reads through `LunaSettings.getInt`, which loads LunaLib's settings on first use.
@@ -103,14 +107,16 @@ Tools live in `radialmenu/tools/`, run as standalone programs with JDK 17 from t
 | `radial_menu_select_by_direction` | Select by direction |
 | `radial_menu_lift` | Expand hovered tile |
 | `radial_menu_no_animation` | Disable animations |
+| `radial_menu_reset_layout` | Reset layout |
+| `radial_menu_carry_ability_bar` | Carry over ability bar |
 
 ## Source owners
 
-Runtime classes are in `radialmenu/` and four packages under it, one per responsibility. Dependencies run one way: `wheel` uses `layout`, `render` and `config`; `layout` uses `render` and `config`; `render` uses no other mod package, and `config` only reads `RadialMenuModPlugin.MOD_ID`. A class or member is public only when another package uses it; `config/` is public so tools can read it. `tools/` never ships.
+Runtime classes are in `radialmenu/` and five packages under it, one per responsibility. Dependencies run one way: `wheel` uses `layout`, `render` and `config`; `layout` uses `render` and `config`; `render` and `bar` use no other mod package, and `config` only reads `RadialMenuModPlugin.MOD_ID`. A class or member is public only when another package uses it; `config/` is public so tools can read it. `tools/` never ships.
 
 | File | Owner / connection |
 |---|---|
-| `radialmenu/RadialMenuModPlugin.java` | Config load and listener registration |
+| `radialmenu/RadialMenuModPlugin.java` | Config load, listener and script registration, ability bar record and apply hooks |
 | `radialmenu/config/Setting.java` | Setting ids, types, defaults, bounds and sanitizing; `HOTKEYS` lists the keys that open the wheel |
 | `radialmenu/config/PlayerSettings.java` | LunaLib listener and the cached values |
 | `radialmenu/config/RadialMenuConfig.java` | Parses and validates `radial_menu.json`, the default main wheel |
@@ -129,6 +135,8 @@ Runtime classes are in `radialmenu/` and four packages under it, one per respons
 | `radialmenu/render/IconScale.java` | Resizes an icon that is not 48 square to `SIZE`: box filter down, bicubic and unsharp mask up |
 | `radialmenu/render/IconBackdrop.java` | 2x bicubic copy of an icon with radial opacity falloff, and its GL texture upload |
 | `radialmenu/render/AbilityTooltip.java` | The hovered ability's own tooltip in vanilla's tooltip frame, beside the wheel |
+| `radialmenu/bar/AbilityBarMemory.java` | The recorded vanilla ability bar: load, record, apply to a new game, saving to common data; `SETS`, `SLOTS`, `sets` |
+| `radialmenu/bar/AbilityBarWatcher.java` | Transient script that removes extra copies of a gained ability when a slot was kept for it |
 | `radialmenu/tools/` | Release builder and headless checks; see [Build and release tools](#build-and-release-tools) |
 
 ## Contracts
@@ -204,6 +212,15 @@ Sources (0.98a-RC8, decompiled): the ability bar slot's `createAbilityTooltip`, 
 - Icon choices are the mod's icons (`RadialLayout.modIcons()`, the mod icon then the category icons), then the icons of the fleet's own abilities. The grid previews the mod's icons in `IconHue.modIconColor` of the picked colour, as the wheel will show them. Only the fleet's own abilities are offered, so abilities the fleet lacks never show up; the game queues every ability icon for loading at startup. A submenu keeps an icon it already has when it is not in the grid, unless another is picked. Each icon or colour is an area checkbox in its own cell panel; `IconCell.render` runs after the checkbox and draws the sprite, or for a colour a filled quad in `IconHue.tileColor`, the colour the wheel uses, both inset `INSET` (4) units. `TooltipMakerAPI.addCustom` shifts a tooltip's first element 5 units right, so `cell` resets the box's `setXAlignOffset` to 0 to keep it under the sprite, as vanilla does for a section heading in `BaseEventIntel`.
 
 Sources (0.98a-RC8): `CampaignUIAPI.showInteractionDialog`, `InteractionDialogAPI.showCustomDialog`, `CustomDialogDelegate`; decompiled `CampaignState.showInteractionDialog` and `dialogDismissed` (pause), `SpecStore` ability loading (icons), `StandardTooltipV2Expandable.addCustom` (first element offset).
+
+### Ability bar
+
+- Vanilla keeps the bar in each save's UI data: `PersistentUIDataAPI.AbilitySlotsAPI`, `AbilityBarMemory.SETS` (5) sets of `SLOTS` (10), each slot an ability id and an optional hyperspace id (`getInHyperAbilityId`), and the lock. The API reaches only the selected set, so `AbilityBarMemory.sets` switches through all five and back; `getCurrSlotsCopy` copies the list but holds the live slots. Source: decompiled `CampaignUIPersistentData.AbilitySlots` (0.98.5a-RC9).
+- `AbilityBarMemory.record` writes every slot, the fleet's ability ids (`owned`) and the lock to `radial_menu_ability_bar.json` with `writeJSONToCommon(file, json, true)`, as `RadialLayout` does. It skips the automatic save after a new game, where `isGeneratingNewGame()` is still true (lifecycle doc), because other mods' first placements are not cleaned yet. An empty slot whose recorded id has no ability spec (its mod is off) keeps that id, so the ability comes back with its mod. An unreadable file leaves nothing recorded and new games keep vanilla's bar.
+- `AbilityBarMemory.apply` runs after vanilla filled set 1 with the `unlockedAtStart` abilities and a tutorial start (`NGCAddStandardStartingScript`) cleared the bar. It writes every recorded id that has an ability spec, owned or not, and the lock. An owned ability missing from the recorded bar goes into the first slot with no id (`AddAbility`'s order) only if the recorded fleet did not have it, so an ability the player took off the bar stays off.
+- A slot holding an id the fleet lacks is a kept slot. Vanilla's slot widget draws it empty, and its ability picker can replace or clear it. The bar panel's skill unlock (`advanceImpl`, decompiled) places an ability only when no slot holds it, so it uses the kept slot; `AddAbility`, `HyperspaceTopographyEventIntel` and the tutorial dialogs place it again in the first free slot or a fixed one.
+- No callback fires when the fleet gains an ability: `CampaignEventListener` reports activation only, and `CharacterDataAPI.addAbility` and `AddAbility` notify nothing; vanilla's bar panel polls granted abilities every frame for the same reason. `AbilityBarWatcher` therefore compares the fleet's ability ids with its last set each frame, runs while paused, and reads the bar only when the set changed. For each gained id that still sits in a slot it held in the last snapshot, it clears the other copies and puts back that slot's snapshot id only when the fleet lacks it and no other slot holds it, since the player may have moved owned abilities since. It acts only on kept slots, so it runs whatever `Setting.CARRY_ABILITY_BAR` says.
+- `onNewGameAfterTimePass` adds the watcher so its baseline predates abilities other mods add in their own new-game hooks and in `onGameLoad`; `onGameLoad` adds one only when missing, and every loaded save gets a fresh one.
 
 ## Checks
 

@@ -9,6 +9,10 @@ None
 
 --------------------------- Changelog -----------------------------
 
+1.1.a - UNRELEASED
+Added - Carry over ability bar: new campaigns start with your last ability bar
+Note - Abilities you don't have yet keep their slots until you get them
+
 1.0.c
 Added - Reset layout setting: turn it on and save to put the default wheel back
 Note - Turn it off again before the next reset
