@@ -18,3 +18,5 @@
 "radial_menu_no_animation","Disable animations","Boolean","false","","Make tile highlights and submenus change instantly. Active abilities glow without pulsing.","","",""
 "radial_menu_header_layout","","Header","Layout","","","","",""
 "radial_menu_reset_layout","Reset layout","Boolean","false","","Turn on and save to replace your wheel with the default layout for every campaign. Turn it off again before the next reset.","","",""
+"radial_menu_header_ability_bar","","Header","Ability bar","","","","",""
+"radial_menu_carry_ability_bar","Carry over ability bar","Boolean","true","","Start new campaigns with the ability bar from the campaign you last saved or loaded. Abilities you don't have yet keep their slots until you get them.","","",""
