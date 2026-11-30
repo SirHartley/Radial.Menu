@@ -71,21 +71,21 @@ public final class AbilityBarWatcher implements EveryFrameScript {
             for (int i = 0; i < SLOTS; i++) {
                 AbilitySlotAPI slot = sets.get(s).get(i);
                 if (id.equals(slot.getAbilityId()) && !id.equals(abilityIds[s][i])) {
-                    slot.setAbilityId(restorable(sets, abilityIds[s][i]));
+                    slot.setAbilityId(restorable(sets, abilityIds[s][i], false));
                 }
                 if (id.equals(slot.getInHyperAbilityId()) && !id.equals(hyperIds[s][i])) {
-                    slot.setInHyperAbilityId(restorable(sets, hyperIds[s][i]));
+                    slot.setInHyperAbilityId(restorable(sets, hyperIds[s][i], true));
                 }
             }
         }
     }
 
-    // the snapshot is at most REFRESH_NANOS old, so an id the bar no longer holds was written over, not moved
-    private static String restorable(List<List<AbilitySlotAPI>> sets, String id) {
+    // the snapshot is at most REFRESH_NANOS old, so an id no slot of that kind holds was written over, not moved
+    private static String restorable(List<List<AbilitySlotAPI>> sets, String id, boolean hyper) {
         if (id == null) return null;
         for (List<AbilitySlotAPI> set : sets) {
             for (AbilitySlotAPI slot : set) {
-                if (id.equals(slot.getAbilityId()) || id.equals(slot.getInHyperAbilityId())) return null;
+                if (id.equals(hyper ? slot.getInHyperAbilityId() : slot.getAbilityId())) return null;
             }
         }
         return id;
