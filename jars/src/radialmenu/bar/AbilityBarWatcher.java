@@ -15,9 +15,13 @@ import static radialmenu.bar.AbilityBarMemory.SLOTS;
 
 public final class AbilityBarWatcher implements EveryFrameScript {
 
+    // keeps the snapshot fresh enough to tell a slot written over from one the player changed
+    private static final long REFRESH_NANOS = 1_000_000_000L;
+
     private final Set<String> owned = new HashSet<>();
     private final String[][] abilityIds = new String[SETS][SLOTS];
     private final String[][] hyperIds = new String[SETS][SLOTS];
+    private long refreshed;
 
     public AbilityBarWatcher() {
         snapshot(AbilityBarMemory.sets(Global.getSector().getUIData().getAbilitySlotsAPI()),
@@ -38,10 +42,13 @@ public final class AbilityBarWatcher implements EveryFrameScript {
     @Override
     public void advance(float amount) {
         Map<String, AbilityPlugin> abilities = Global.getSector().getPlayerFleet().getAbilities();
-        if (abilities.size() == owned.size() && owned.containsAll(abilities.keySet())) return;
+        boolean changed = abilities.size() != owned.size() || !owned.containsAll(abilities.keySet());
+        if (!changed && System.nanoTime() - refreshed < REFRESH_NANOS) return;
         List<List<AbilitySlotAPI>> sets = AbilityBarMemory.sets(Global.getSector().getUIData().getAbilitySlotsAPI());
-        for (String id : abilities.keySet()) {
-            if (!owned.contains(id) && kept(sets, id)) removeCopies(sets, id, abilities);
+        if (changed) {
+            for (String id : abilities.keySet()) {
+                if (!owned.contains(id) && kept(sets, id)) removeCopies(sets, id);
+            }
         }
         snapshot(sets, abilities);
     }
@@ -59,23 +66,23 @@ public final class AbilityBarWatcher implements EveryFrameScript {
     }
 
     // AddAbility and the tutorial place a gained ability again even when a slot already holds it
-    private void removeCopies(List<List<AbilitySlotAPI>> sets, String id, Map<String, AbilityPlugin> abilities) {
+    private void removeCopies(List<List<AbilitySlotAPI>> sets, String id) {
         for (int s = 0; s < SETS; s++) {
             for (int i = 0; i < SLOTS; i++) {
                 AbilitySlotAPI slot = sets.get(s).get(i);
                 if (id.equals(slot.getAbilityId()) && !id.equals(abilityIds[s][i])) {
-                    slot.setAbilityId(restorable(sets, abilityIds[s][i], abilities));
+                    slot.setAbilityId(restorable(sets, abilityIds[s][i]));
                 }
                 if (id.equals(slot.getInHyperAbilityId()) && !id.equals(hyperIds[s][i])) {
-                    slot.setInHyperAbilityId(restorable(sets, hyperIds[s][i], abilities));
+                    slot.setInHyperAbilityId(restorable(sets, hyperIds[s][i]));
                 }
             }
         }
     }
 
-    // only a kept id comes back; the player may have moved an owned one since the snapshot
-    private static String restorable(List<List<AbilitySlotAPI>> sets, String id, Map<String, AbilityPlugin> abilities) {
-        if (id == null || abilities.containsKey(id)) return null;
+    // the snapshot is at most REFRESH_NANOS old, so an id the bar no longer holds was written over, not moved
+    private static String restorable(List<List<AbilitySlotAPI>> sets, String id) {
+        if (id == null) return null;
         for (List<AbilitySlotAPI> set : sets) {
             for (AbilitySlotAPI slot : set) {
                 if (id.equals(slot.getAbilityId()) || id.equals(slot.getInHyperAbilityId())) return null;
@@ -85,6 +92,7 @@ public final class AbilityBarWatcher implements EveryFrameScript {
     }
 
     private void snapshot(List<List<AbilitySlotAPI>> sets, Map<String, AbilityPlugin> abilities) {
+        refreshed = System.nanoTime();
         owned.clear();
         owned.addAll(abilities.keySet());
         for (int s = 0; s < SETS; s++) {
