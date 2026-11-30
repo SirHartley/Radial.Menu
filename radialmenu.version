@@ -4,9 +4,9 @@
     "modVersion":
     {
         "major":1,
-        "minor":0,
-        "patch":"c"
+        "minor":1,
+        "patch":"a"
     },
-    "directDownloadURL":"https://github.com/SirHartley/Radial.Menu/releases/download/1.0.c/Radial.Menu-1.0.c.zip",
+    "directDownloadURL":"https://github.com/SirHartley/Radial.Menu/releases/download/1.1.a/Radial.Menu-1.1.a.zip",
     "changelogURL":"https://raw.githubusercontent.com/SirHartley/Radial.Menu/refs/heads/main/Changelog",
 }
